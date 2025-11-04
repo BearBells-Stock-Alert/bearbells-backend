@@ -1,5 +1,7 @@
 # app/main.py - FIXED IMPORTS
 from fastapi import FastAPI, Depends, BackgroundTasks
+from app.database import engine
+from app import models
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -18,18 +20,19 @@ logging.basicConfig(
         logging.StreamHandler(),
     ]
 )
-
+models.Base.metadata.create_all(bind=engine)
 logger = logging.getLogger("main")
 telegram_poller = TelegramPollingService(settings.telegram_bot_token)
 telegram_poller.start()
 
 from app.crud.stocks import get_all_symbols
-from app.routers import portfolio_router, stock_router, alert_router, telegram_router
+from app.routers import portfolio_router, report_router, stock_router, alert_router, telegram_router, watchlist_router
 # FIX: Only import functions that actually exist
 from app.tasks.price_updater import start_scheduler, stop_scheduler, update_prices_sync
 from app.cache import init_redis, close_redis
 from app import database
 from app.routes_users import router as user_router
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -91,6 +94,11 @@ app.include_router(stock_router.router)
 app.include_router(portfolio_router.router)
 app.include_router(alert_router.router)
 app.include_router(telegram_router.router)
+app.include_router(watchlist_router.router)
+app.include_router(report_router.router)
+
+
+
 
 @app.get("/")
 def root():

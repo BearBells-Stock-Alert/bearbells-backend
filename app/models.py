@@ -6,7 +6,8 @@ These work together with Pydantic schemas (schemas.py).
 """
 
 # SQLAlchemy core + ORM
-import datetime
+from datetime import datetime, timezone
+
 import json
 from sqlalchemy import JSON, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
@@ -31,6 +32,7 @@ class User(Base):
     # Relationships
     portfolio_items = relationship("PortfolioItem", back_populates="user")
     alerts = relationship("Alert", back_populates="user")
+    watchlist_items = relationship("WatchlistItem", back_populates="user",  cascade="all, delete-orphan")
 
 
 # -----------------------------
@@ -288,15 +290,41 @@ class NotificationPreference(Base):
 #     stock = relationship("Stock")
 
 # class PriceEvent(Base):
-    __tablename__ = "price_events"
+    # __tablename__ = "price_events"
     
+    # id = Column(Integer, primary_key=True, index=True)
+    # stock_id = Column(Integer, ForeignKey("stocks.id"), nullable=False)
+    # event_type = Column(String(50))  # 'price_drop', 'price_spike', 'volume_surge'
+    # magnitude = Column(Float)  # Percentage change
+    # timeframe = Column(String(20))  # '1h', '1d', '1w'
+    # reason_analysis = Column(JSON)  # AI analysis of reasons
+    # detected_at = Column(DateTime, default=datetime.utcnow)
+    
+    # # Relationships
+    # stock = relationship("Stock")
+
+class WatchlistItem(Base):
+    __tablename__ = "watchlist"
+
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     stock_id = Column(Integer, ForeignKey("stocks.id"), nullable=False)
-    event_type = Column(String(50))  # 'price_drop', 'price_spike', 'volume_surge'
-    magnitude = Column(Float)  # Percentage change
-    timeframe = Column(String(20))  # '1h', '1d', '1w'
-    reason_analysis = Column(JSON)  # AI analysis of reasons
-    detected_at = Column(DateTime, default=datetime.utcnow)
     
-    # Relationships
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    # Relationships (optional but helpful)
+    user = relationship("User", back_populates="watchlist_items")
+    stock = relationship("Stock")
+
+class StockReport(Base):
+    __tablename__ = "stock_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    stock_id = Column(Integer, ForeignKey("stocks.id"), nullable=False)
+    report_text = Column(Text)  # final AI report
+    data_json = Column(Text)    # raw metrics JSON stored as text
+    created_at = Column(DateTime, default=datetime.now(timezone.utc))
+
+    user = relationship("User")
     stock = relationship("Stock")

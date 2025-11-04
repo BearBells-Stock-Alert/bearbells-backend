@@ -44,6 +44,9 @@ PRICE_INTERVAL_WEEKEND = 120      # Weekends
 # Priority stocks limit
 PRIORITY_STOCKS_LIMIT = 50
 
+HF_TOKEN = os.getenv("HF_TOKEN") 
+GROQ_TOKEN = os.getenv("GROQ_API_KEY")
+
 # ============================================================================
 # REDIS CACHING CONFIGURATION
 # ============================================================================
@@ -132,6 +135,9 @@ class Settings:
     
     # Priority
     priority_stocks_limit = PRIORITY_STOCKS_LIMIT
+
+    hf_token = HF_TOKEN
+    groq_token = GROQ_TOKEN
 
 
 # Create the settings instance (this is what main.py imports)

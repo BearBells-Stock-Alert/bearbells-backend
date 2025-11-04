@@ -327,3 +327,35 @@ class NotificationLogOut(BaseModel):
 
 #     class Config:
 #         from_attributes = True
+
+class WatchlistCreate(BaseModel):
+    """
+    Schema for adding a stock to user's watchlist.
+    We only need stock_id for now (simple Option A).
+    """
+    stock_id: int
+
+
+class WatchlistOut(BaseModel):
+    """
+    What we return to clients for watchlist items.
+    Includes stock info so frontend can show details.
+    """
+    id: int
+    user_id: int
+    stock: StockOut
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class StockReportOut(BaseModel):
+    id: int
+    stock_id: int
+    user_id: int
+    report_text: str | None
+    data_json: str | None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
