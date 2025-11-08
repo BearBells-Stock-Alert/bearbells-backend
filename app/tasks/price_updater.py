@@ -345,7 +345,7 @@ def start_scheduler():
         _scheduler.add_job(
             func=check_alerts_sync,
             trigger="interval",
-            minutes=30,
+            minutes=3,
             id='alert_check_job',
             name='Alert Checking',
             replace_existing=True

@@ -5,8 +5,8 @@ Notification service that handles sending alerts via Telegram and Gmail.
 
 import logging
 import smtplib
-from typing import Optional, List
-from datetime import datetime
+from typing import Optional, List, Tuple
+from datetime import datetime, timedelta
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from sqlalchemy.orm import Session
@@ -16,6 +16,10 @@ from app import models, schemas
 from app.config import settings
 
 logger = logging.getLogger("notification_service")
+
+# COOLDOWN PERIOD - 4 hours
+ALERT_COOLDOWN_HOURS = 4
+ALERT_COOLDOWN = timedelta(hours=ALERT_COOLDOWN_HOURS)
 
 # ============================================================================
 # GMAIL SERVICE
@@ -176,52 +180,52 @@ Enter this code in the BearBells app to link your Telegram account.
 # ============================================================================
 
 class AlertDispatcher:
-    """Main service to dispatch alerts via multiple channels"""
+    """Main service to dispatch alerts with cooldown logic"""
     
     def __init__(self, db: Session):
         self.db = db
         self.gmail = GmailService()
         self.telegram = TelegramService()
     
-    def trigger_alert(
-        self, 
-        alert: models.Alert, 
-        stock: models.Stock, 
-        current_price: float
-    ) -> bool:
+    def trigger_alert(self, alert: models.Alert, stock: models.Stock, current_price: float) -> bool:
         """
-        Trigger an alert and send notifications to user via configured channels
+        Trigger an alert by sending notifications via configured channels
         
         Args:
             alert: Alert model instance
             stock: Stock model instance
-            current_price: Current stock price at trigger time
+            current_price: Current stock price
         
         Returns:
-            True if notification sent successfully
+            True if at least one notification channel succeeded
         """
         try:
+            # Check cooldown first
+            should_trigger, reason = should_trigger_alert_with_cooldown(alert, current_price)
+            if not should_trigger:
+                return False
+            
             user = alert.user
             alert_data = {
                 'stock_symbol': stock.symbol,
                 'stock_name': stock.name,
                 'current_price': current_price,
-                'alert_type': alert.alert_type,
+                'alert_type': alert.comparison,
                 'threshold': alert.threshold,
-                'triggered_at': datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+                'triggered_at': datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')
             }
             
-            success = False
+            success_channels = []
             
-            # 📧 Send via Gmail
+            # 📧 Try email
             if user.email:
                 subject = f"🔔 Stock Alert: {stock.symbol} reached ₹{current_price}"
                 body = self.gmail.generate_alert_html(alert_data)
                 if self.gmail.send_alert_email(user.email, subject, body):
-                    success = True
+                    success_channels.append("email")
                     self._log_notification(user.id, "email", alert.id, True)
             
-            # 💬 Send via Telegram if user has Telegram linked
+            # 💬 Try telegram
             telegram_account = self.db.query(models.TelegramAccount).filter(
                 models.TelegramAccount.user_id == user.id
             ).first()
@@ -229,51 +233,56 @@ class AlertDispatcher:
             if telegram_account and telegram_account.chat_id:
                 message = self.telegram.generate_alert_message(alert_data)
                 if self.telegram.send_alert_message(telegram_account.chat_id, message):
-                    success = True
+                    success_channels.append("telegram")
                     self._log_notification(user.id, "telegram", alert.id, True)
             
-            # Update alert's last_triggered_at
-            if success:
+            # ✅ Update cooldown ONLY if at least one channel succeeded
+            if success_channels:
                 alert.last_triggered_at = datetime.utcnow()
                 self.db.commit()
-                logger.info(f"✅ Alert {alert.id} triggered successfully")
-            
-            return success
-        
+                self._log_alert_trigger(alert, current_price, reason)
+                logger.info(f"✅ Alert {alert.id} sent via {success_channels}")
+                return True
+            else:
+                logger.warning(f"❌ Alert {alert.id} failed on all channels")
+                return False
+                
         except Exception as e:
             logger.error(f"❌ Error triggering alert {alert.id}: {e}")
-            self._log_notification(user.id if 'user' in locals() else None, "unknown", alert.id, False, str(e))
             return False
     
-    def _log_notification(
-        self, 
-        user_id: Optional[int], 
-        channel: str, 
-        alert_id: int, 
-        success: bool,
-        error: Optional[str] = None
-    ):
-        """Log notification attempt for audit trail"""
+    def _log_notification(self, user_id: int, channel: str, alert_id: int, success: bool):
+        """Log notification attempt"""
         try:
-            # Create notification log entry (add to models if needed)
-            logger.info(
-                f"📝 Notification Log - User: {user_id}, Channel: {channel}, "
-                f"Alert: {alert_id}, Success: {success}, Error: {error or 'None'}"
+            notification_log = models.NotificationLog(
+                user_id=user_id,
+                channel=channel,
+                alert_id=alert_id,
+                success=success,
+                sent_at=datetime.utcnow()
             )
+            self.db.add(notification_log)
+            self.db.commit()
         except Exception as e:
             logger.error(f"Failed to log notification: {e}")
     
-    def send_verification_code(self, user_id: int, chat_id: str, code: str) -> bool:
-        """Send verification code via Telegram"""
+    def _log_alert_trigger(self, alert: models.Alert, current_price: float, reason: str):
+        """Log alert trigger for audit trail"""
         try:
-            message = self.telegram.generate_verification_code_message(code)
-            if self.telegram.send_alert_message(chat_id, message):
-                logger.info(f"✅ Verification code sent to {chat_id}")
-                return True
-            return False
+            trigger_log = models.AlertTriggerLog(
+                alert_id=alert.id,
+                price_at_trigger=current_price,
+                triggered_at=datetime.utcnow()
+            )
+            self.db.add(trigger_log)
+            self.db.commit()
+            
+            logger.info(
+                f"📝 Alert {alert.id} trigger logged - "
+                f"Price: ₹{current_price}, Reason: {reason}"
+            )
         except Exception as e:
-            logger.error(f"❌ Failed to send verification code: {e}")
-            return False
+            logger.error(f"Failed to log alert trigger: {e}")
 
 
 # ============================================================================
@@ -352,3 +361,107 @@ def should_trigger_alert(alert: models.Alert, current_price: float) -> bool:
         return current_price < threshold
     
     return False
+
+
+def should_trigger_alert_with_cooldown(alert: models.Alert, current_price: float) -> Tuple[bool, str]:
+    """
+    Enhanced alert checking with 4-hour cooldown logic.
+    
+    Returns:
+        Tuple of (should_trigger: bool, reason: str)
+    """
+    # First check if basic condition is met
+    basic_condition_met = should_trigger_alert(alert, current_price)
+    
+    if not basic_condition_met:
+        # Condition is false - reset cooldown tracking
+        if alert.last_triggered_at is not None:
+            logger.debug(f"Alert {alert.id} condition false - cooldown reset")
+        return False, "condition_not_met"
+    
+    # Condition is true - check cooldown
+    if alert.last_triggered_at is None:
+        # Never triggered before - OK to trigger
+        return True, "first_trigger"
+    
+    # Calculate time since last trigger
+    time_since_last_trigger = datetime.utcnow() - alert.last_triggered_at
+    
+    if time_since_last_trigger >= ALERT_COOLDOWN:
+        # Cooldown period has passed - OK to trigger again
+        return True, "cooldown_expired"
+    else:
+        # Still in cooldown period - don't trigger
+        remaining_time = ALERT_COOLDOWN - time_since_last_trigger
+        remaining_minutes = int(remaining_time.total_seconds() / 60)
+        logger.debug(
+            f"Alert {alert.id} in cooldown - {remaining_minutes} minutes remaining"
+        )
+        return False, f"in_cooldown_{remaining_minutes}_min"
+
+
+def check_and_trigger_alerts_with_cooldown(db: Session) -> dict:
+    """
+    Enhanced alert checker with 4-hour cooldown logic.
+    
+    Returns:
+        Dictionary with detailed stats
+    """
+    stats = {
+        "checked": 0, 
+        "triggered": 0, 
+        "skipped_cooldown": 0,
+        "condition_false": 0,
+        "errors": 0
+    }
+    
+    try:
+        # Get all enabled alerts
+        alerts = db.query(models.Alert).filter(
+            models.Alert.enabled == True
+        ).all()
+        
+        dispatcher = AlertDispatcher(db)
+        
+        for alert in alerts:
+            stats["checked"] += 1
+            
+            try:
+                stock = alert.stock
+                if not stock or not stock.last_price:
+                    stats["condition_false"] += 1
+                    continue
+                
+                # Use enhanced cooldown checking
+                should_trigger, reason = should_trigger_alert_with_cooldown(
+                    alert, stock.last_price
+                )
+                
+                if should_trigger:
+                    if dispatcher.trigger_alert(alert, stock, stock.last_price):
+                        stats["triggered"] += 1
+                    else:
+                        stats["errors"] += 1
+                else:
+                    if "cooldown" in reason:
+                        stats["skipped_cooldown"] += 1
+                    else:
+                        stats["condition_false"] += 1
+            
+            except Exception as e:
+                logger.error(f"Error checking alert {alert.id}: {e}")
+                stats["errors"] += 1
+        
+        logger.info(
+            f"📊 Alert check with cooldown: "
+            f"Checked: {stats['checked']}, "
+            f"Triggered: {stats['triggered']}, "
+            f"Skipped (cooldown): {stats['skipped_cooldown']}, "
+            f"Condition false: {stats['condition_false']}, "
+            f"Errors: {stats['errors']}"
+        )
+        return stats
+    
+    except Exception as e:
+        logger.error(f"❌ Critical error in check_and_trigger_alerts: {e}")
+        return stats

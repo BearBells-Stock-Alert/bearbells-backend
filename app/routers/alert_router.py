@@ -6,7 +6,7 @@ REST API endpoints for managing stock alerts and viewing alert history
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app import models, schemas, database
 from app.services.notification_service import check_and_trigger_alerts
@@ -697,3 +697,65 @@ def test_email_notification(
     except Exception as e:
         logger_module.error(f"❌ Error sending test email: {e}")
         raise HTTPException(status_code=500, detail=f"Error: {str(e)}")
+    
+@router.post("/check-all")
+def manually_check_alerts(
+    db: Session = Depends(database.get_db)
+):
+    """
+    Manually trigger alert checking with cooldown logic.
+    
+    Enhanced with 4-hour cooldown to prevent spam.
+    """
+    try:
+        from app.services.notification_service import check_and_trigger_alerts_with_cooldown
+        stats = check_and_trigger_alerts_with_cooldown(db)
+        
+        return {
+            "status": "success",
+            "stats": stats,
+            "cooldown_info": {
+                "period_hours": 4,
+                "description": "Alerts won't retrigger for 4 hours after sending"
+            },
+            "message": f"Checked {stats['checked']} alerts, triggered {stats['triggered']}, skipped {stats['skipped_cooldown']} due to cooldown"
+        }
+    except Exception as e:
+        logger_module.error(f"❌ Error checking alerts: {e}")
+        raise HTTPException(status_code=500, detail=f"Error: {str(e)}")
+    
+@router.get("/cooldown-status/{alert_id}")
+def get_alert_cooldown_status(
+    alert_id: int,
+    user_id: int = Query(..., description="User ID"),
+    db: Session = Depends(database.get_db)
+):
+    """Check cooldown status for a specific alert"""
+    alert = db.query(models.Alert).filter(
+        models.Alert.id == alert_id,
+        models.Alert.user_id == user_id
+    ).first()
+    
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    cooldown_info = {
+        "alert_id": alert.id,
+        "last_triggered_at": alert.last_triggered_at,
+        "cooldown_period_hours": 4,
+        "can_trigger_now": True
+    }
+    
+    if alert.last_triggered_at:
+        time_since_trigger = datetime.utcnow() - alert.last_triggered_at
+        cooldown_remaining = timedelta(hours=4) - time_since_trigger
+        
+        if cooldown_remaining.total_seconds() > 0:
+            cooldown_info["can_trigger_now"] = False
+            cooldown_info["cooldown_remaining_minutes"] = int(cooldown_remaining.total_seconds() / 60)
+            cooldown_info["cooldown_remaining_human"] = f"{int(cooldown_remaining.total_seconds() / 3600)}h {int((cooldown_remaining.total_seconds() % 3600) / 60)}m"
+        else:
+            cooldown_info["cooldown_remaining_minutes"] = 0
+            cooldown_info["cooldown_remaining_human"] = "Ready to trigger"
+    
+    return cooldown_info

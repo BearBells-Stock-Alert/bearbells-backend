@@ -13,10 +13,15 @@ load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = os.getenv("ALGORITHM")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 30))
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 1440))
+REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", 7))
 
 # ✅ Use HTTPBearer for Authorization header "Bearer <token>"
 bearer_scheme = HTTPBearer()
+
+def create_refresh_token(data: dict):
+    expires_delta = timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    return create_access_token(data, expires_delta)
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None):
