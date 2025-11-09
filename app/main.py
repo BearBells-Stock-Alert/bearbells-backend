@@ -24,7 +24,7 @@ logging.basicConfig(
 # Only create tables in development
 if os.getenv("ENVIRONMENT") != "production":
     models.Base.metadata.create_all(bind=engine)
-    logging.Logger.info("✅ Development database tables created")
+    logging.info("✅ Development database tables created")
 logger = logging.getLogger("main")
 telegram_poller = TelegramPollingService(settings.telegram_bot_token)
 telegram_poller.start()
@@ -182,6 +182,18 @@ def scheduler_status():
         }
     logger.warning("📊 Scheduler status: stopped")
     return {"status": "stopped"}
+
+@app.post("/create-tables")
+def create_tables():
+    """One-time endpoint to create database tables in production"""
+    try:
+        models.Base.metadata.create_all(bind=engine)
+        logger.info("✅ Database tables created successfully")
+        return {"status": "success", "message": "Database tables created"}
+    except Exception as e:
+        logger.error(f"❌ Table creation failed: {e}")
+        return {"status": "error", "message": str(e)}
+
 
 if __name__ == "__main__":
     import uvicorn
