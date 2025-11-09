@@ -1,4 +1,3 @@
-# app/main.py - FIXED IMPORTS
 import os
 from fastapi import FastAPI, Depends, BackgroundTasks
 from app.database import engine
@@ -11,8 +10,6 @@ import logging
 import asyncio
 from app.config import settings
 
-from app.services.telegram_polling_service import TelegramPollingService
-
 # Configure logging FIRST
 logging.basicConfig(
     level=logging.INFO,
@@ -23,31 +20,27 @@ logging.basicConfig(
 )
 logger = logging.getLogger("main")
 
+# Global variable for Telegram polling
+telegram_poller = None
+
 # Only create tables in development
 if os.getenv("ENVIRONMENT") != "production":
     models.Base.metadata.create_all(bind=engine)
     logging.info("✅ Development database tables created")
-    if os.getenv("ENVIRONMENT") == "production":
-        telegram_poller = TelegramPollingService(settings.telegram_bot_token)
-        telegram_poller.start()
-        logger.info("✅ Telegram polling started in production")
-    else:
-        logger.info("🔕 Telegram polling disabled in development")
-
 
 from app.crud.stocks import get_all_symbols
 from app.routers import portfolio_router, report_router, stock_router, alert_router, telegram_router, watchlist_router
-# FIX: Only import functions that actually exist
 from app.tasks.price_updater import start_scheduler, stop_scheduler, update_prices_sync
 from app.cache import init_redis, close_redis
 from app import database
 from app.routes_users import router as user_router
 
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # --- Startup ---
     logger.info("🚀 STARTING BEARBELLS APPLICATION...")
+    
+    global telegram_poller
     
     try:
         await init_redis()
@@ -62,10 +55,27 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"❌ Scheduler start failed: {e}")
     
+    # ✅ Start Telegram polling in ALL environments
+    try:
+        if settings.telegram_bot_token:
+            from app.services.telegram_polling_service import TelegramPollingService
+            telegram_poller = TelegramPollingService(settings.telegram_bot_token)
+            telegram_poller.start()
+            logger.info("✅ Telegram polling started")
+        else:
+            logger.warning("🔕 Telegram bot token not set - polling disabled")
+    except Exception as e:
+        logger.error(f"❌ Telegram polling start failed: {e}")
+    
     yield
 
     # --- Shutdown ---
     logger.info("🛑 SHUTTING DOWN BEARBELLS APPLICATION...")
+    
+    # Stop Telegram polling
+    if telegram_poller:
+        telegram_poller.stop()
+        logger.info("✅ Telegram polling stopped")
     
     try:
         stop_scheduler()
@@ -108,9 +118,6 @@ app.include_router(telegram_router.router)
 app.include_router(watchlist_router.router)
 app.include_router(report_router.router)
 
-
-
-
 @app.get("/")
 def root():
     logger.info("🌐 Root endpoint accessed")
@@ -148,7 +155,6 @@ def test_fetcher():
     """Test the robust fetcher directly"""
     logger.info("🧪 Testing robust fetcher via API")
     try:
-        # FIX: Use the function that actually exists
         from app.tasks.price_updater import test_yahoo_finance
         test_yahoo_finance()
         return {"status": "Fetcher test completed"}
@@ -201,12 +207,6 @@ def create_tables():
         logger.error(f"❌ Table creation failed: {e}")
         return {"status": "error", "message": str(e)}
 
-
-if __name__ == "__main__":
-    import uvicorn
-    logger.info("🎯 Starting server directly...")
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
-
 @app.get("/update-status")
 def get_update_status():
     """Get current status of the price update system"""
@@ -218,7 +218,6 @@ def manual_update():
     """Manually trigger a price update"""
     logger.info("🎯 Manual price update triggered via API")
     
-    # Run update in background to avoid blocking
     import threading
     def run_update():
         from app.tasks.price_updater import update_prices_sync
@@ -232,20 +231,44 @@ def manual_update():
         "status": "Price update started in background",
         "message": "Check logs for progress"
     }
+
 @app.get("/debug-telegram-polling")
 def debug_telegram_polling():
     """Check if Telegram polling service is running"""
-    from app.services.telegram_polling_service import telegram_poller
+    global telegram_poller
     
     status = {
         "environment": os.getenv("ENVIRONMENT"),
         "bot_token_exists": bool(settings.telegram_bot_token),
         "polling_service_exists": telegram_poller is not None,
         "polling_service_running": telegram_poller.running if telegram_poller else False,
-        "polling_thread_alive": telegram_poller.thread.is_alive() if telegram_poller and telegram_poller.thread else False
+        "polling_thread_alive": telegram_poller.thread.is_alive() if telegram_poller and hasattr(telegram_poller, 'thread') and telegram_poller.thread else False
     }
     
     return status
+
+@app.post("/start-telegram-polling")
+def start_telegram_polling():
+    """Manually start Telegram polling service"""
+    global telegram_poller
+    
+    try:
+        if telegram_poller and telegram_poller.running:
+            return {"status": "already_running", "message": "Telegram polling is already running"}
+        
+        from app.services.telegram_polling_service import TelegramPollingService
+        telegram_poller = TelegramPollingService(settings.telegram_bot_token)
+        telegram_poller.start()
+        
+        return {
+            "status": "success",
+            "message": "Telegram polling started manually",
+            "running": telegram_poller.running
+        }
+    except Exception as e:
+        logger.error(f"Failed to start Telegram polling: {e}")
+        return {"status": "error", "message": str(e)}
+
 @app.get("/rotation-info")
 def get_rotation_info():
     """Get detailed information about the rotating batch system"""
@@ -258,7 +281,6 @@ def get_rotation_info():
         all_symbols = get_all_symbols(db)
         total_stocks = len(all_symbols)
         
-        # Calculate which stocks are in next batch
         last_index = state.get("last_index", 0)
         batch_size = 50
         end_index = last_index + batch_size
@@ -271,9 +293,14 @@ def get_rotation_info():
         return {
             "rotation_state": state,
             "total_stocks": total_stocks,
-            "next_batch_preview": next_batch[:10],  # First 10 symbols of next batch
+            "next_batch_preview": next_batch[:10],
             "next_batch_size": len(next_batch),
             "system": "Stale-First + Rotating Backup"
         }
     finally:
         db.close()
+
+if __name__ == "__main__":
+    import uvicorn
+    logger.info("🎯 Starting server directly...")
+    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
