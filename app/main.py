@@ -21,13 +21,19 @@ logging.basicConfig(
         logging.StreamHandler(),
     ]
 )
+logger = logging.getLogger("main")
+
 # Only create tables in development
 if os.getenv("ENVIRONMENT") != "production":
     models.Base.metadata.create_all(bind=engine)
     logging.info("✅ Development database tables created")
-logger = logging.getLogger("main")
-telegram_poller = TelegramPollingService(settings.telegram_bot_token)
-telegram_poller.start()
+    if os.getenv("ENVIRONMENT") == "production":
+        telegram_poller = TelegramPollingService(settings.telegram_bot_token)
+        telegram_poller.start()
+        logger.info("✅ Telegram polling started in production")
+    else:
+        logger.info("🔕 Telegram polling disabled in development")
+
 
 from app.crud.stocks import get_all_symbols
 from app.routers import portfolio_router, report_router, stock_router, alert_router, telegram_router, watchlist_router
