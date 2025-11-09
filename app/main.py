@@ -1,4 +1,5 @@
 # app/main.py - FIXED IMPORTS
+import os
 from fastapi import FastAPI, Depends, BackgroundTasks
 from app.database import engine
 from app import models
@@ -20,7 +21,10 @@ logging.basicConfig(
         logging.StreamHandler(),
     ]
 )
-models.Base.metadata.create_all(bind=engine)
+# Only create tables in development
+if os.getenv("ENVIRONMENT") != "production":
+    models.Base.metadata.create_all(bind=engine)
+    logging.Logger.info("✅ Development database tables created")
 logger = logging.getLogger("main")
 telegram_poller = TelegramPollingService(settings.telegram_bot_token)
 telegram_poller.start()
