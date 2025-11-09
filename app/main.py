@@ -90,7 +90,6 @@ origins = [
     "http://localhost:3000",
     "http://localhost:8000",
     "https://bearbells-frontend.vercel.app",
-    "https://bearbells-frontend-rb2k.vercel.app",
 ]
 
 app.add_middleware(
