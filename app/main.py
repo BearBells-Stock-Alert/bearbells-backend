@@ -232,7 +232,20 @@ def manual_update():
         "status": "Price update started in background",
         "message": "Check logs for progress"
     }
-
+@app.get("/debug-telegram-polling")
+def debug_telegram_polling():
+    """Check if Telegram polling service is running"""
+    from app.services.telegram_polling_service import telegram_poller
+    
+    status = {
+        "environment": os.getenv("ENVIRONMENT"),
+        "bot_token_exists": bool(settings.telegram_bot_token),
+        "polling_service_exists": telegram_poller is not None,
+        "polling_service_running": telegram_poller.running if telegram_poller else False,
+        "polling_thread_alive": telegram_poller.thread.is_alive() if telegram_poller and telegram_poller.thread else False
+    }
+    
+    return status
 @app.get("/rotation-info")
 def get_rotation_info():
     """Get detailed information about the rotating batch system"""
