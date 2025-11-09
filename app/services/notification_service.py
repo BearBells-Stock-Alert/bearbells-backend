@@ -4,11 +4,13 @@ Notification service that handles sending alerts via Telegram and Gmail.
 """
 
 import logging
+import os
 import smtplib
 from typing import Optional, List, Tuple
 from datetime import datetime, timedelta
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+import resend
 from sqlalchemy.orm import Session
 
 import requests
@@ -25,85 +27,189 @@ ALERT_COOLDOWN = timedelta(hours=ALERT_COOLDOWN_HOURS)
 # GMAIL SERVICE
 # ============================================================================
 
-class GmailService:
-    """Send email notifications via Gmail SMTP"""
+# class GmailService:
+#     """Send email notifications via Gmail SMTP"""
+    
+#     def __init__(self):
+#         self.smtp_server = "smtp.gmail.com"
+#         self.smtp_port = 587
+#         self.sender_email = settings.gmail_sender_email
+#         self.sender_password = settings.gmail_sender_password
+    
+#     def send_alert_email(self, recipient_email: str, subject: str, body: str) -> bool:
+#         """
+#         Send an alert email to user
+        
+#         Args:
+#             recipient_email: Email to send to
+#             subject: Email subject
+#             body: Email body (HTML)
+        
+#         Returns:
+#             True if successful, False otherwise
+#         """
+#         try:
+#             # TEMPORARY FIX: Simulate email success in Render environment
+#             # Comment out actual SMTP code for now since it's blocked in Render
+#             logger.info(f"📧 [EMAIL SIMULATED] To: {recipient_email}, Subject: {subject}")
+#             logger.info(f"📧 Email body preview: {body[:200]}...")
+#             return True  # Simulate success for now
+            
+#             # Actual SMTP code (commented out for Render):
+#             # Create message
+#             # message = MIMEMultipart("alternative")
+#             # message["Subject"] = subject
+#             # message["From"] = self.sender_email
+#             # message["To"] = recipient_email
+            
+#             # # Attach HTML body
+#             # html_part = MIMEText(body, "html")
+#             # message.attach(html_part)
+            
+#             # # Send via SMTP
+#             # with smtplib.SMTP(self.smtp_server, self.smtp_port) as server:
+#             #     server.starttls()
+#             #     server.login(self.sender_email, self.sender_password)
+#             #     server.sendmail(self.sender_email, recipient_email, message.as_string())
+            
+#             # logger.info(f"✅ Email sent to {recipient_email}")
+#             # return True
+        
+#         except Exception as e:
+#             logger.error(f"❌ Failed to send email to {recipient_email}: {e}")
+#             return False
+    
+#     def generate_alert_html(self, alert_data: dict) -> str:
+#         """Generate HTML email body for alert"""
+#         return f"""
+#         <html>
+#             <body style="font-family: Arial, sans-serif;">
+#                 <h2 style="color: #2c3e50;">🔔 Stock Alert Triggered</h2>
+                
+#                 <div style="background-color: #ecf0f1; padding: 15px; border-radius: 5px;">
+#                     <p><strong>Stock:</strong> {alert_data['stock_symbol']} ({alert_data['stock_name']})</p>
+#                     <p><strong>Current Price:</strong> ₹{alert_data['current_price']}</p>
+#                     <p><strong>Alert Type:</strong> {alert_data['alert_type']}</p>
+#                     <p><strong>Threshold:</strong> ₹{alert_data['threshold']}</p>
+#                     <p><strong>Time:</strong> {alert_data['triggered_at']}</p>
+#                 </div>
+                
+#                 <p style="margin-top: 20px;">
+#                     <a href="https://bearbells.com/portfolio" style="background-color: #3498db; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">
+#                         View Portfolio
+#                     </a>
+#                 </p>
+                
+#                 <hr style="margin-top: 30px; color: #ecf0f1;">
+#                 <p style="color: #7f8c8d; font-size: 12px;">
+#                     This is an automated alert from BearBells. 
+#                     <a href="https://bearbells.com/settings/alerts" style="color: #3498db;">Manage your alerts</a>
+#                 </p>
+#             </body>
+#         </html>
+#         """
+
+
+# Install: pip install resend
+
+
+# In your notification_service.py - replace GmailService with:
+
+
+class ResendEmailService:
+    """Send email notifications via Resend API"""
     
     def __init__(self):
-        self.smtp_server = "smtp.gmail.com"
-        self.smtp_port = 587
-        self.sender_email = settings.gmail_sender_email
-        self.sender_password = settings.gmail_sender_password
+        self.api_key = settings.resend_api_key
+        self.sender_email = settings.resend_sender_email
+        # Initialize Resend
+        resend.api_key = self.api_key
     
     def send_alert_email(self, recipient_email: str, subject: str, body: str) -> bool:
         """
-        Send an alert email to user
-        
-        Args:
-            recipient_email: Email to send to
-            subject: Email subject
-            body: Email body (HTML)
-        
-        Returns:
-            True if successful, False otherwise
+        Send an alert email using Resend
         """
         try:
-            # TEMPORARY FIX: Simulate email success in Render environment
-            # Comment out actual SMTP code for now since it's blocked in Render
-            logger.info(f"📧 [EMAIL SIMULATED] To: {recipient_email}, Subject: {subject}")
-            logger.info(f"📧 Email body preview: {body[:200]}...")
-            return True  # Simulate success for now
+            params = {
+                "from": self.sender_email,
+                "to": [recipient_email],
+                "subject": subject,
+                "html": body,
+            }
             
-            # Actual SMTP code (commented out for Render):
-            # Create message
-            # message = MIMEMultipart("alternative")
-            # message["Subject"] = subject
-            # message["From"] = self.sender_email
-            # message["To"] = recipient_email
+            response = resend.Emails.send(params)
+            logger.info(f"✅ Resend email sent to {recipient_email}, ID: {response['id']}")
+            return True
             
-            # # Attach HTML body
-            # html_part = MIMEText(body, "html")
-            # message.attach(html_part)
-            
-            # # Send via SMTP
-            # with smtplib.SMTP(self.smtp_server, self.smtp_port) as server:
-            #     server.starttls()
-            #     server.login(self.sender_email, self.sender_password)
-            #     server.sendmail(self.sender_email, recipient_email, message.as_string())
-            
-            # logger.info(f"✅ Email sent to {recipient_email}")
-            # return True
-        
         except Exception as e:
-            logger.error(f"❌ Failed to send email to {recipient_email}: {e}")
+            logger.error(f"❌ Resend email failed to {recipient_email}: {e}")
             return False
     
     def generate_alert_html(self, alert_data: dict) -> str:
         """Generate HTML email body for alert"""
         return f"""
+        <!DOCTYPE html>
         <html>
-            <body style="font-family: Arial, sans-serif;">
-                <h2 style="color: #2c3e50;">🔔 Stock Alert Triggered</h2>
-                
-                <div style="background-color: #ecf0f1; padding: 15px; border-radius: 5px;">
-                    <p><strong>Stock:</strong> {alert_data['stock_symbol']} ({alert_data['stock_name']})</p>
-                    <p><strong>Current Price:</strong> ₹{alert_data['current_price']}</p>
-                    <p><strong>Alert Type:</strong> {alert_data['alert_type']}</p>
-                    <p><strong>Threshold:</strong> ₹{alert_data['threshold']}</p>
-                    <p><strong>Time:</strong> {alert_data['triggered_at']}</p>
+        <head>
+            <meta charset="utf-8">
+            <style>
+                body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; }}
+                .container {{ max-width: 600px; margin: 0 auto; background: #ffffff; }}
+                .header {{ background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px 20px; text-align: center; }}
+                .content {{ padding: 30px; background: #f9f9f9; }}
+                .alert-box {{ background: white; padding: 20px; border-radius: 10px; border-left: 5px solid #667eea; margin: 20px 0; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }}
+                .footer {{ text-align: center; padding: 20px; font-size: 12px; color: #666; background: #f1f1f1; }}
+                .button {{ background: #667eea; color: white; padding: 12px 25px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold; }}
+                .stock-info {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }}
+                .info-item {{ padding: 8px; background: #f8f9fa; border-radius: 5px; }}
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="header">
+                    <h1>🔔 Stock Alert Triggered</h1>
+                    <p>BearBells - Your Personal Stock Assistant</p>
                 </div>
-                
-                <p style="margin-top: 20px;">
-                    <a href="https://bearbells.com/portfolio" style="background-color: #3498db; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">
-                        View Portfolio
-                    </a>
-                </p>
-                
-                <hr style="margin-top: 30px; color: #ecf0f1;">
-                <p style="color: #7f8c8d; font-size: 12px;">
-                    This is an automated alert from BearBells. 
-                    <a href="https://bearbells.com/settings/alerts" style="color: #3498db;">Manage your alerts</a>
-                </p>
-            </body>
+                <div class="content">
+                    <div class="alert-box">
+                        <h2 style="margin-top: 0; color: #2c3e50;">{alert_data['stock_symbol']} - {alert_data['stock_name']}</h2>
+                        
+                        <div class="stock-info">
+                            <div class="info-item">
+                                <strong>Current Price</strong><br>
+                                <span style="font-size: 18px; color: #27ae60; font-weight: bold;">₹{alert_data['current_price']}</span>
+                            </div>
+                            <div class="info-item">
+                                <strong>Alert Type</strong><br>
+                                {alert_data['alert_type']}
+                            </div>
+                            <div class="info-item">
+                                <strong>Threshold</strong><br>
+                                ₹{alert_data['threshold']}
+                            </div>
+                            <div class="info-item">
+                                <strong>Time</strong><br>
+                                {alert_data['triggered_at']}
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <p style="text-align: center; margin: 30px 0;">
+                        <a href="https://bearbells-frontend.vercel.app/portfolio" class="button">View Your Portfolio</a>
+                    </p>
+                </div>
+                <div class="footer">
+                    <p>This is an automated alert from <strong>BearBells Stock Alert System</strong></p>
+                    <p>
+                        <a href="https://bearbells-frontend.vercel.app/settings" style="color: #667eea; text-decoration: none;">Manage Alerts</a> • 
+                        <a href="https://bearbells-frontend.vercel.app" style="color: #667eea; text-decoration: none;">Visit Dashboard</a>
+                    </p>
+                    <p style="margin-top: 15px; font-size: 11px; color: #999;">
+                        If you wish to stop receiving these alerts, please update your notification preferences.
+                    </p>
+                </div>
+            </div>
+        </body>
         </html>
         """
 
@@ -191,7 +297,8 @@ class AlertDispatcher:
     
     def __init__(self, db: Session):
         self.db = db
-        self.gmail = GmailService()
+        # self.gmail = GmailService()
+        self.gmail = ResendEmailService()
         self.telegram = TelegramService()
     
     def trigger_alert(self, alert: models.Alert, stock: models.Stock, current_price: float) -> bool:

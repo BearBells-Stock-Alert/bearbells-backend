@@ -1,5 +1,5 @@
 import os
-from fastapi import FastAPI, Depends, BackgroundTasks
+from fastapi import FastAPI, Depends, BackgroundTasks, Query
 from app.database import engine
 from app import models
 from fastapi.middleware.cors import CORSMiddleware
@@ -181,7 +181,29 @@ def test_alert_check():
         "stats": stats,
         "message": f"Checked {stats['checked']} alerts, triggered {stats['triggered']}"
     }
-
+@app.post("/test-resend-email")
+def test_resend_email(
+    email: str = Query(..., description="Email to test"),
+    db: Session = Depends(database.get_db)
+):
+    """Test Resend email sending"""
+    from app.services.notification_service import ResendEmailService
+    
+    email_service = ResendEmailService()
+    test_body = """
+    <h2>🧪 Test Email from BearBells</h2>
+    <p>If you're receiving this, your Resend email alerts are working perfectly!</p>
+    <p><strong>Environment:</strong> Production</p>
+    """
+    
+    success = email_service.send_alert_email(email, "🧪 BearBells Resend Test", test_body)
+    
+    return {
+        "success": success,
+        "email": email,
+        "message": "Test email sent successfully" if success else "Failed to send test email",
+        "provider": "Resend"
+    }
 @app.get("/scheduler-status")
 def scheduler_status():
     from app.tasks.price_updater import _scheduler

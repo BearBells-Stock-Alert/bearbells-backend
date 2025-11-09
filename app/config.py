@@ -21,6 +21,9 @@ FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY", "demo")
 GMAIL_SENDER_EMAIL = os.getenv("GMAIL_SENDER_EMAIL")
 GMAIL_SENDER_PASSWORD = os.getenv("GMAIL_SENDER_PASSWORD")
 
+RESEND_API_KEY = os.getenv("RESEND_API_KEY")
+RESEND_SENDER_EMAIL = os.getenv("RESEND_SENDER_EMAIL", "BearBells <onboarding@resend.dev>")
+
 # Telegram Configuration (NEW)
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_WEBHOOK_URL = os.getenv("TELEGRAM_WEBHOOK_URL", "")
@@ -138,6 +141,10 @@ class Settings:
 
     hf_token = HF_TOKEN
     groq_token = GROQ_TOKEN
+
+    # Email - UPDATED FOR RESEND
+    resend_api_key = RESEND_API_KEY
+    resend_sender_email = RESEND_SENDER_EMAIL
 
 
 # Create the settings instance (this is what main.py imports)
