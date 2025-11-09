@@ -89,6 +89,7 @@ app = FastAPI(
 origins = [
     "http://localhost:3000",
     "http://localhost:8000",
+    "https://bearbells-frontend.vercel.app",
 ]
 
 app.add_middleware(
