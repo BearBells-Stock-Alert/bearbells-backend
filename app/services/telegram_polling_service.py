@@ -1,4 +1,5 @@
 # app/services/telegram_polling_service.py
+import os
 import logging
 import threading
 import time
@@ -14,8 +15,7 @@ logger = logging.getLogger("telegram_polling")
 
 class TelegramPollingService:
     """
-    Polls Telegram for messages instead of using webhooks.
-    Perfect for development!
+    Polls Telegram for messages with Render conflict handling
     """
     
     def __init__(self, bot_token: str):
@@ -24,50 +24,98 @@ class TelegramPollingService:
         self.offset = 0  # Last update ID
         self.running = False
         self.thread = None
+        self.conflict_count = 0
+        self.max_conflicts = 3
+        self.instance_id = random.randint(1000, 9999)  # Unique ID for this instance
     
     def start(self):
-        """Start polling in background thread"""
+        """Start polling in background thread with conflict check"""
         if self.running:
-            logger.warning("Polling already running")
+            logger.warning(f"Instance {self.instance_id}: Polling already running")
             return
+        
+        # Check environment and conflict status
+        environment = os.getenv("ENVIRONMENT", "development")
+        
+        # In production, do a conflict check first
+        if environment == "production":
+            if not self._can_safely_start():
+                logger.warning(f"Instance {self.instance_id}: Conflict detected, not starting polling")
+                return
         
         self.running = True
         self.thread = threading.Thread(target=self._poll_loop, daemon=True)
         self.thread.start()
-        logger.info("✅ Telegram polling started")
+        logger.info(f"Instance {self.instance_id}: ✅ Telegram polling started")
+    
+    def _can_safely_start(self):
+        """Check if we can safely start polling without conflicts"""
+        try:
+            # Try a quick test request to detect conflicts
+            test_url = f"{self.api_url}/getMe"
+            response = requests.get(test_url, timeout=5)
+            
+            if response.status_code == 409:
+                logger.warning(f"Instance {self.instance_id}: Conflict detected during startup")
+                return False
+                
+            return True
+        except Exception as e:
+            logger.warning(f"Instance {self.instance_id}: Startup check failed: {e}")
+            return True  # Proceed anyway if check fails
     
     def stop(self):
         """Stop polling"""
         self.running = False
         if self.thread:
             self.thread.join(timeout=5)
-        logger.info("✅ Telegram polling stopped")
+        logger.info(f"Instance {self.instance_id}: ✅ Telegram polling stopped")
     
     def _poll_loop(self):
-        """Main polling loop"""
+        """Main polling loop with conflict handling"""
         while self.running:
             try:
                 self._get_updates()
-                time.sleep(0.5)  # Poll every 500ms
+                time.sleep(1)  # Increased from 0.5 to reduce load
             except Exception as e:
-                logger.error(f"Polling error: {e}")
-                time.sleep(2)  # Wait before retry
+                logger.error(f"Instance {self.instance_id}: Polling error: {e}")
+                time.sleep(5)  # Wait longer before retry
     
     def _get_updates(self):
-        """Get updates from Telegram"""
+        """Get updates from Telegram with conflict handling"""
         try:
             url = f"{self.api_url}/getUpdates"
             params = {
                 "offset": self.offset,
-                "timeout": 30,
+                "timeout": 20,  # Reduced from 30
                 "allowed_updates": ["message"]
             }
             
-            response = requests.get(url, params=params, timeout=35)
+            response = requests.get(url, params=params, timeout=25)
+            
+            if response.status_code == 409:
+                # Conflict detected - another instance is running
+                self.conflict_count += 1
+                logger.warning(f"Instance {self.instance_id}: Telegram conflict #{self.conflict_count}")
+                
+                if self.conflict_count >= self.max_conflicts:
+                    logger.error(f"Instance {self.instance_id}: Too many conflicts, stopping polling")
+                    self.running = False
+                    return
+                
+                # Wait longer before retry on conflict
+                time.sleep(10)
+                return
             
             if response.status_code != 200:
-                logger.error(f"Telegram error: {response.text}")
+                logger.error(f"Instance {self.instance_id}: Telegram error: {response.text}")
+                time.sleep(5)
                 return
+            
+            # Reset conflict count on successful request
+            if self.conflict_count > 0:
+                logger.info(f"Instance {self.instance_id}: Conflict resolved, resetting counter")
+                self.conflict_count = 0
             
             updates = response.json().get("result", [])
             
@@ -75,8 +123,12 @@ class TelegramPollingService:
                 self._handle_update(update)
                 self.offset = update["update_id"] + 1
         
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Instance {self.instance_id}: Network error getting updates: {e}")
+            time.sleep(5)
         except Exception as e:
-            logger.error(f"Error getting updates: {e}")
+            logger.error(f"Instance {self.instance_id}: Error getting updates: {e}")
+            time.sleep(5)
     
     def _handle_update(self, update: dict):
         """Process update from Telegram"""
@@ -91,7 +143,7 @@ class TelegramPollingService:
             first_name = message.get("from", {}).get("first_name")
             username = message.get("from", {}).get("username")
             
-            logger.info(f"📨 Received: {text[:50]} from {telegram_user_id}")
+            logger.info(f"Instance {self.instance_id}: 📨 Received: {text[:50]} from {telegram_user_id}")
             
             # Handle /start command
             if text.startswith("/start"):
@@ -106,7 +158,7 @@ class TelegramPollingService:
                 self._handle_help(chat_id)
         
         except Exception as e:
-            logger.error(f"Error handling update: {e}")
+            logger.error(f"Instance {self.instance_id}: Error handling update: {e}")
     
     def _handle_start_command(self, chat_id, telegram_user_id, first_name, username):
         """Handle /start command"""
@@ -125,7 +177,7 @@ class TelegramPollingService:
             
             if existing:
                 code = existing.verification_code
-                logger.info(f"Reusing code for {chat_id}")
+                logger.info(f"Instance {self.instance_id}: Reusing code for {chat_id}")
             else:
                 # Create new verification
                 verification = models.TelegramVerification(
@@ -150,10 +202,11 @@ Your verification code is:
             """.strip()
             
             self.send_message(chat_id, message)
-            logger.info(f"✅ Code sent to {chat_id}")
+            logger.info(f"Instance {self.instance_id}: ✅ Code sent to {chat_id}")
         
         except Exception as e:
-            logger.error(f"Error in /start: {e}")
+            logger.error(f"Instance {self.instance_id}: Error in /start: {e}")
+            db.rollback()
         finally:
             db.close()
     
@@ -178,10 +231,11 @@ Your verification code is:
             db.commit()
             
             self.send_message(chat_id, "✅ Code verified! Now complete the linking in the BearBells app.")
-            logger.info(f"✅ Code {code} verified")
+            logger.info(f"Instance {self.instance_id}: ✅ Code {code} verified")
         
         except Exception as e:
-            logger.error(f"Error verifying code: {e}")
+            logger.error(f"Instance {self.instance_id}: Error verifying code: {e}")
+            db.rollback()
         finally:
             db.close()
     
@@ -215,12 +269,12 @@ To manage alerts: Visit the BearBells app settings.
             response = requests.post(url, json=payload, timeout=10)
             
             if response.status_code == 200:
-                logger.info(f"✅ Message sent to {chat_id}")
+                logger.info(f"Instance {self.instance_id}: ✅ Message sent to {chat_id}")
                 return True
             else:
-                logger.error(f"Send failed: {response.text}")
+                logger.error(f"Instance {self.instance_id}: Send failed: {response.text}")
                 return False
         
         except Exception as e:
-            logger.error(f"Error sending message: {e}")
+            logger.error(f"Instance {self.instance_id}: Error sending message: {e}")
             return False
