@@ -76,6 +76,22 @@ PRICE_BACKOFF_BASE = float(os.getenv("PRICE_BACKOFF_BASE", "3.0"))    # Increase
 PRICE_BATCH_SLEEP = float(os.getenv("PRICE_BATCH_SLEEP", "2.0"))      # Increased from 0.1
 PRICE_INTERVAL_MINUTES = int(os.getenv("PRICE_INTERVAL_MINUTES", "15")) # Increased from 3
 
+#FIRSTOCK API Credentials
+FIRSTOCK_USER_ID = os.getenv("FIRSTOCK_USER_ID")
+FIRSTOCK_PASSWORD = os.getenv("FIRSTOCK_PASSWORD")
+FIRSTOCK_API_KEY = os.getenv("FIRSTOCK_API_KEY")
+FIRSTOCK_VENDOR_CODE = os.getenv("FIRSTOCK_VENDOR_CODE")
+FIRSTOCK_TOTP_SECRET = os.getenv("FIRSTOCK_TOTP_SECRET")
+FIRSTOCK_USER_ID = os.getenv("FIRSTOCK_USER_ID")
+
+# WebSocket settings
+FIRSTOCK_WS_URL = os.getenv("FIRSTOCK_WS_URL", "wss://socket.firstock.in/V2/ws")
+FIRSTOCK_LOGIN_URL = os.getenv("FIRSTOCK_LOGIN_URL", "https://connect-go.thefirstock.tech/api/V5/login")
+FIRSTOCK_RECONNECT_ATTEMPTS = int(os.getenv("FIRSTOCK_RECONNECT_ATTEMPTS", "5"))
+FIRSTOCK_PING_INTERVAL = int(os.getenv("FIRSTOCK_PING_INTERVAL", "20"))
+FIRSTOCK_PING_TIMEOUT = int(os.getenv("FIRSTOCK_PING_TIMEOUT", "10"))
+
+
 
 # ============================================================================
 # SETTINGS CLASS (NEW - Required by main.py)
@@ -145,6 +161,19 @@ class Settings:
     # Email - UPDATED FOR RESEND
     resend_api_key = RESEND_API_KEY
     resend_sender_email = RESEND_SENDER_EMAIL
+
+    # Firstock WebSocket
+    firstock_user_id = FIRSTOCK_USER_ID
+    firstock_password = FIRSTOCK_PASSWORD
+    firstock_api_key = FIRSTOCK_API_KEY
+    firstock_vendor_code = FIRSTOCK_VENDOR_CODE
+    firstock_totp_secret = FIRSTOCK_TOTP_SECRET
+    firstock_ws_url = FIRSTOCK_WS_URL
+    firstock_login_url = FIRSTOCK_LOGIN_URL
+    firstock_reconnect_attempts = FIRSTOCK_RECONNECT_ATTEMPTS
+    firstock_ping_interval = FIRSTOCK_PING_INTERVAL
+    firstock_ping_timeout = FIRSTOCK_PING_TIMEOUT
+
 
 
 # Create the settings instance (this is what main.py imports)

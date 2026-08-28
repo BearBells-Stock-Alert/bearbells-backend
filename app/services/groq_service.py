@@ -2,7 +2,8 @@ from groq import Groq
 from app.config import settings
 
 class GroqAIService:
-    client = Groq(api_key=settings.groq_token)
+    def __init__(self):
+        self.client = Groq(api_key=settings.groq_token)
 
     @staticmethod
     def rewrite_stock_report(summary: str) -> str:
